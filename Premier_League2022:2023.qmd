@@ -1,0 +1,508 @@
+---
+title: "Analiza czynników wpływających na wyniki drużyn Premier League w sezonie 2022/2023"
+author: "Jakub Wójcik"
+
+format:
+  html:
+    theme: flatly
+    toc: true
+    toc-location: left
+    toc-title: "Spis treści"
+    toc-depth: 3
+    number-sections: true
+    number-depth: 2
+    smooth-scroll: true
+    embed-resources: true   
+
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+![](foteczka.png) ![](fota_wstep.jpeg)
+
+# Wstęp
+
+Piłka nożna towarzyszy mi od dziecka. Przez lata, jako aktywny obserwator, widziałem, jak ten sport staje się coraz bardziej profesjonalny i złożony. Jednak dopiero połączenie pasji kibica z analizą danych pozwoliło mi w pełni zrozumieć jak wiele czynników może decydować o końcowym sukcesie.
+
+::: {.blockquote .text-center}
+"Piłka jest okrągła, a bramki są dwie."
+
+<footer class="blockquote-footer">
+
+Kazimierz Górski
+
+</footer>
+:::
+
+Zdanie to utrwaliło się w świadomości kibiców jako dowód na to, że w piłce zdarzają się przypadki. **Natomiast w tym projekcie pragnę pokazać, że to już przeszłość.** W dobie *Big Data* mamy dostęp do wielu ciekawych zależności statystycznych, które przedstawiają piłkę nożną jako sport, za którym kryje się ogromna ilość zmiennych i danych, które mają bezpośredni wpływ na wyniki drużyn.
+
+# Opis zbioru danych
+
+Analiza opiera się na zbiorze danych **"Premier League Stats 2022-2023"** pobranym z platformy Kaggle. Zbiór zawiera kompletne zestawienie wyników i statystyk dla wszystkich **380 meczów** rozegranych w ramach najwyższej klasy rozgrywkowej w Anglii w sezonie 2022/23.
+
+W dbałości o przejrzystość oraz wysoką wartość merytoryczną analizy, zbiór danych został poddany **starannej optymalizacji strukturalnej**. Proces ten opierał się na dwóch kluczowych działaniach:
+
+-   **Selekcja zmiennych:** Z oryginalnego zestawu usunięto kolumny, które nie wnosiły istotnej wartości dla przyjętego planu badania. Taka redukcja pozwoliła wyeliminować szum informacyjny i skupić uwagę wyłącznie na wskaźnikach o największym znaczeniu analitycznym.
+
+-   **Wzbogacenie zbioru (Feature Engineering):** Dataset uzupełniono o autorskie zmienne, które umożliwiły wyodrębnienie specyficznych statystyk. Implementacja tych dodatkowych kolumn była niezbędna do precyzyjnej weryfikacji postawionych pytań badawczych oraz pogłębienia interpretacji wyników.
+
+**date –** data meczu
+
+**stadium –** stadion
+
+**attendance –** frekwencja (liczba widzów)
+
+**wynik meczu –** zwycięska drużyna
+
+**typ_wyniku –** wygrana gospodarzy/gości/remis
+
+**Home Team –** drużyna gospodarzy
+
+**Away Team –** drużyna gości
+
+**Goals Home/Away –** gole gospodarzy/gości
+
+**home/away possession –** posiadanie piłki gospodarzy/gości (%)
+
+**home/away shots –** łączna liczba strzałów gospodarzy/gości
+
+**home/away on –** strzały celne gospodarzy/gości
+
+**home/away off –** strzały niecelne gospodarzy/gości
+
+**home/away corners –** rzuty rożne gospodarzy/gości
+
+**home/away fouls –** faule popełnione przez gospodarzy/gości
+
+**home/away yellow –** żółte kartki gospodarzy/gości
+
+**home/away red** – czerwone kartki gospodarzy/gości
+
+# Hipotezy i pytania badawcze
+
+::: callout-important
+-   **H1:** Gospodarze mają wiekszą szansę na zwycięstwo
+-   **P1:** Czy derby rządzą się własnymi prawami?
+-   **P2:** Co wyróżnia słynne TOP6 od reszty drużyn?
+:::
+
+```{r}
+library(readr)
+library(dplyr)
+library(lubridate)
+library(stringr)
+
+
+# wczytanie danych
+tabela_all <- read_csv("Premier_League.csv", show_col_types = FALSE)
+
+# usunięcie niepotrzebnych kolumn
+tabela <- tabela_all %>%
+  select(-home_blocked, -away_blocked,
+         -home_chances, -away_chances,
+         -home_tackles, -away_tackles,
+         -links,-home_saves,-away_saves,
+         -home_duels, -away_duels,
+         -home_offside, -away_offside,
+         -home_pass, -away_pass)
+
+# połączenie daty i godziny
+tabela <- tabela %>%
+  mutate(date = paste(date, clock)) %>%
+  select(-clock)
+
+# poprawiona data 
+tabela <- tabela %>%
+  mutate(
+    date = str_remove(date, "(st|nd|rd|th)"),
+    date = dmy_hm(date),
+    date = as.Date(date)
+  ) %>%
+  arrange(date)
+
+# wynik meczu
+tabela <- tabela %>%
+  mutate(
+    wynik_meczu = case_when(
+      `Goals Home` > `Away Goals` ~ `Home Team`,
+      `Goals Home` < `Away Goals` ~ `Away Team`,
+      TRUE ~ "Remis"
+    ),
+    typ_wyniku = case_when(
+      `Goals Home` > `Away Goals` ~ "Zwycięstwo gospodarzy",
+      `Goals Home` < `Away Goals` ~ "Zwycięstwo gości",
+      TRUE ~ "Remis"
+    )
+  ) %>%
+  relocate(wynik_meczu, typ_wyniku, .after = attendance)
+
+```
+
+# Atut własnego boiska
+
+Kwestia "atutu własnego boiska" od dekad stanowi jeden z najciekawszych przedmiotów analiz w statystyce sportowej. W tej sekcji poddajemy weryfikacji hipotezę zakładającą, że drużyna grająca w roli gospodarza ma statystycznie większą szansę na końcowy sukces niż zespół przyjezdny.
+
+```{r}
+library(dplyr)
+library(ggplot2)
+
+
+tabela %>%
+  count(typ_wyniku) %>%                
+  mutate(procent = n / sum(n)) %>%     
+  
+
+  ggplot(aes(x = typ_wyniku,y = procent,fill = typ_wyniku)) +
+  geom_col(
+    width = 0.6,show.legend = FALSE) +
+  geom_text(
+    aes(label = paste0(round(procent * 100), "%")),
+    vjust = -0.4, fontface = "bold") +
+  scale_y_continuous(
+    labels = scales::percent,
+    expand = expansion(mult = c(0, 0.1))) +
+  labs(
+    title = "Struktura wyników meczów",
+    subtitle = "Udział procentowy poszczególnych rezultatów",
+    x = NULL,
+    y = NULL,) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(ace = "bold", size = 16, hjust = 0.5),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, color = "grey40"),
+    axis.text.x = element_text(face = "bold"))
+
+```
+
+Analiza struktury wyników jednoznacznie potwierdza zjawisko „atutu własnego boiska” – gospodarze zwyciężają w niemal połowie wszystkich spotkań (48%), co jest wynikiem blisko dwukrotnie wyższym niż w przypadku drużyn przyjezdnych (29%). Tak wyraźna dominacja, przy stosunkowo niskim odsetku remisów (23%), dowodzi, że gra na własnym stadionie stanowi kluczowy czynnik statystycznie zwiększający szanse na końcowy sukces.
+
+### Wpływ własnego boiska na potencjał bramkowy
+
+```{r}
+#| label: wykres-hantlowy-final
+#| fig-width: 10
+#| fig-height: 10
+
+library(tidyverse)
+library(ggtext)
+
+dumbbell_data <- tabela %>%
+  group_by(team = `Home Team`) %>%
+  summarise(avg_home = mean(`Goals Home`, na.rm = TRUE)) %>%
+  inner_join(
+    tabela %>% group_by(team = `Away Team`) %>% summarise(avg_away = mean(`Away Goals`, na.rm = TRUE)),
+    by = "team"
+  ) %>%
+  mutate(
+    total = avg_home + avg_away,
+    better_at = if_else(avg_home > avg_away, "home", "away"))
+ggplot(dumbbell_data) +
+  geom_segment(aes(y = reorder(team, total), yend = team, x = avg_away, xend = avg_home, color = better_at),
+               size = 1.8, alpha = 0.5, show.legend = FALSE) +
+  geom_point(aes(y = team, x = avg_away), size = 5, shape = 21, fill = "#FF4500", color = "white", stroke = 1.5) +
+  geom_point(aes(y = team, x = avg_home), size = 5, shape = 21, fill = "#0077BE", color = "white", stroke = 1.5) +
+  scale_color_manual(values = c("home" = "#90CAF9", "away" = "#FFAB91")) +
+  scale_x_continuous(limits = c(0, NA), expand = expansion(mult = c(0, 0.05))) +
+  scale_y_discrete(expand = expansion(mult = c(0.05, 0.05))) +
+  labs(
+    subtitle = "Porównanie średniej liczby goli: <span style='color:#0077BE;'>**U SIEBIE**</span> i <span style='color:#FF4500;'>**NA WYJEŹDZIE**</span>.",
+    x = "Średnia liczba goli na mecz", y = NULL,
+    caption = "Im dłuższa linia, tym większa dysproporcja w skuteczności." ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.major.x = element_line(color = "grey92", linetype = "dotted"),
+    panel.grid.major.y = element_line(color = "grey95"),
+    panel.grid.minor = element_blank(),
+    axis.text.y = element_text(face = "bold", color = "#222222", size = 11),
+    axis.title.x = element_text(color = "grey50", size = 12, margin = margin(t = 10)),
+    plot.title = element_text(face = "bold", size = 20, margin = margin(b = 5)),
+    plot.subtitle = ggtext::element_markdown(size = 15, color = "grey30"),
+    plot.caption = element_text(hjust = 0.5, color = "grey50", margin = margin(t = 15))
+  )
+```
+
+Wizualizacja demonstruje wyraźną dysproporcję pomiędzy formą domową a wyjazdową. Dla niemal całej ligi własny stadion stanowi kluczowy atut ofensywny, a skrajnym przypadkiem tego uzależnienia jest Nottingham Forest, punktujące u siebie jak solidny średniak, by na wyjeździe popaść w niemoc. W całej stawce tylko dwie drużyny stanowią **statystyczny wyjątek**, zdobywając średnio więcej bramek na terenie przeciwnika niż w domu.
+
+::: {.callout-note appearance="simple" icon="true"}
+## Wniosek
+
+Atut własnego boiska jest bardzo wyraźny i ma realny wpływ na zwycięstwo.
+:::
+
+# Czy derby rządzą się własnymi prawami?
+
+![](derby)
+
+### Brutalność derbów
+
+```{r}
+library(dplyr)
+
+#MECZE DERBOWE
+czy_derby <- tabela %>%
+  mutate(czy_derby = case_when(
+    # Derby Londynu (Arsenal vs Tottenham Hotspur)
+    (`Home Team` == "Arsenal" & `Away Team` == "Tottenham Hotspur") | 
+    (`Home Team` == "Tottenham Hotspur" & `Away Team` == "Arsenal") ~ "Derby",
+    
+    # Derby Manchesteru (Man City vs Man Utd)
+    (`Home Team` == "Manchester City" & `Away Team` == "Manchester United") | 
+    (`Home Team` == "Manchester United" & `Away Team` == "Manchester City") ~ "Derby",
+    
+    # Derby Merseyside (Everton vs Liverpool)
+    (`Home Team` == "Everton" & `Away Team` == "Liverpool") | 
+    (`Home Team` == "Liverpool" & `Away Team` == "Everton") ~ "Derby",
+    
+    TRUE ~ "Zwykły mecz"
+  ))
+
+library(ggplot2)
+
+czy_derby <- czy_derby %>%
+  mutate(total_yellow = home_yellow + away_yellow)
+
+ggplot(czy_derby, aes(x = total_yellow, fill = czy_derby)) +
+  geom_density(aes(y = after_stat(ndensity)), alpha = 0.5, color = "black", size = 0.4) +
+  scale_fill_manual(values = c("Derby" = "#e41a1c", "Zwykły mecz" = "#377eb8")) +
+  scale_x_continuous(breaks = 0:10, limits = c(0, 10)) +
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_blank(),
+    legend.position = "top",
+    legend.title = element_blank(),
+    plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+    axis.text.y = element_blank()
+  ) +
+  labs(
+    x = "Liczba żółtych kartek",
+    y = "Częstotliwość"
+  )
+```
+
+Analiza wykresu pozwala obalić popularny mit o wyjątkowej brutalności derbów – statystyki pokazują, że pod względem kartek mecze te właściwie nie różnią się od typowej kolejki ligowej. W obu przypadkach najczęściej sędzia pokazuje **od 3 do 4 żółtych kartek**, co dowodzi, że mimo gorącej atmosfery na trybunach, piłkarze nie grają agresywniej niż zazwyczaj. Wygląda więc na to, że w kwestii kartek słynne powiedzenie, że „derby rządzą się własnymi prawami”, zupełnie nie znajduje potwierdzenia w rzeczywistości.
+
+::: {.callout-note appearance="simple" icon="true"}
+## Wniosek
+
+Derby nie wyróżniają się większą agresywnością.
+:::
+
+# Co wyróżnia słynne TOP 6 od innych drużyn?
+
+![](top6.png)
+
+### Posiadanie piłki
+
+Nie trzeba być ekspertem, by zrozumieć prostą piłkarską matematykę. Zależność jest oczywista: im dłużej masz piłkę, tym częściej atakujesz, a im częściej atakujesz, tym więcej strzelasz goli. Posiadanie piłki to nie tylko estetyka gry – to najskuteczniejsza metoda na zdominowanie rywala i regularne zdobywanie punktów.
+
+::: {.blockquote .text-center}
+"Dopóki my mamy piłkę, oni nie mogą strzelić bramki."
+
+<footer class="blockquote-footer">
+
+Johan Cruyff
+
+</footer>
+:::
+
+```{r}
+library(tidyverse)
+
+# 1. Przygotowanie średnich 
+posiadanie_avg <- bind_rows(
+  tabela %>% select(team = `Home Team`, poss = home_possessions),
+  tabela %>% select(team = `Away Team`, poss = away_possessions)
+) %>% 
+  group_by(team) %>% 
+  summarise(avg_poss = mean(poss, na.rm = TRUE))
+
+# 2. Wykres 
+ggplot(posiadanie_avg, aes(x = reorder(team, avg_poss), y = avg_poss, fill = team)) +
+  geom_col(show.legend = FALSE) + 
+  coord_flip() + 
+  scale_y_continuous(
+    labels = scales::label_percent(scale = 1), 
+    limits = c(0, 100),
+    breaks = seq(0, 100, 25)) +
+  labs(title = "Średnie posiadanie piłki",
+    x = NULL, 
+    y = NULL,) +
+  theme_minimal() +
+  theme(panel.grid.major.y = element_blank(), 
+    plot.title = element_text(hjust = 0.5, face = "bold") )
+```
+
+Powyższy wykres w sposób jednoznaczny ilustruje hierarchię stylów gry w lidze, gdzie na samym szczycie znajduje się Manchester City z wynikiem wyraźnie przekraczającym 60%. Kluczowym wnioskiem płynącym z tej wizualizacji jest fakt, że w gronie dziewięciu zespołów o najwyższym wskaźniku posiadania piłki znalazły się wszystkie drużyny zaliczane do grupy TOP6, co potwierdza, że dominacja na boisku i wysoka kultura gry cechuje te drużyny. Warto jednak zwrócić uwagę na obecność takich drużyn jak Brighton & Hove Albion czy Newcastle United wysoko w rankingu, co pokazuje, że niektóre zespoły spoza tradycyjnej wielkiej szóstki również skutecznie implementują styl oparty na posiadaniu futbolówki.
+
+```{r}
+top6 <- c(
+  "Manchester City",
+  "Arsenal",
+  "Liverpool",
+  "Chelsea",
+  "Tottenham Hotspur",
+  "Manchester United"
+)
+
+library(dplyr)
+library(tidyr)
+
+posiadanie <- tabela %>%
+  transmute(
+    team_home = `Home Team`,
+    team_away = `Away Team`,
+    poss_home = home_possessions,
+    poss_away = away_possessions
+  ) %>%
+  pivot_longer(
+    cols = c(team_home, team_away),
+    names_to = "strona",
+    values_to = "team"
+  ) %>%
+  mutate(
+    possession = ifelse(strona == "team_home", poss_home, poss_away),
+    grupa = ifelse(team %in% top6, "TOP6", "Pozostałe")
+  ) %>%
+  select(team, grupa, possession)
+
+#WYKRES
+library(ggplot2)
+
+ggplot(posiadanie, aes(x = grupa, y = possession, fill = grupa)) +
+  geom_boxplot(alpha = 0.8, width = 0.6, outlier.shape = NA) +
+  scale_fill_manual(values = c(
+    "TOP6" = "blue",
+    "Pozostałe" = "red"
+  )) +
+  labs(
+    title = "Posiadanie piłki: TOP6 vs pozostałe drużyny",
+    x = "",
+    y = "Posiadanie piłki (%)"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    plot.title = element_text(hjust=0.5,face = "bold")
+  )
+```
+
+Wykres pudełkowy przedstawia rozkład posiadania piłki dla TOP6 i "reszty". Można zauważyć znaczącą różnicę w medianie: dla drużyn **TOP6 wynosi ona blisko 60%**, podczas gdy dla pozostałych drużyn oscyluje w granicach **46%**. Warto zwrócić uwagę, że pudełko drużyn spośród "TOP6" znajduje się w całości powyżej linii 50%, co oznacza, że te drużyny dyktują warunki w zdecydowanej większości swoich spotkań.
+
+::: {.callout-note appearance="simple" icon="true"}
+## Wniosek:
+
+Posiadanie piłki i dominacja na boisku to cecha rozpoznawalna dla TOP6**.**
+:::
+
+### Dominacja od początku
+
+Ostatnim etapem analizy jest interaktywna wizualizacja, która przedstawia **dynamikę zmian w tabeli ligowej na przestrzeni wszystkich 38 kolejek.** Wykres ten pozwala prześledzić drogę zespołów TOP6 – od nadziei początku sezonu, przez zimowe kryzysy, aż po ostateczne rozstrzygnięcia.
+
+```{r}
+#| label: pl-ranking
+#| fig-width: 12
+#| fig-height: 9
+
+library(tidyverse)
+library(plotly)
+
+barwy <- c(
+  "Arsenal" = "#EF0107", "Manchester City" = "#6CABDD",
+  "Manchester United" = "#2D0000", "Liverpool" = "#9E0000",
+  "Chelsea" = "#034694", "Tottenham Hotspur" = "#FFD700"
+)
+
+df <- tabela %>%
+  mutate(date = as.Date(date)) %>%
+  { bind_rows(
+    transmute(., date, team = `Home Team`, g = `Goals Home`, og = `Away Goals`, 
+              p = case_when(typ_wyniku == "Zwycięstwo gospodarzy" ~ 3, typ_wyniku == "Remis" ~ 1, TRUE ~ 0)),
+    transmute(., date, team = `Away Team`, g = `Away Goals`, og = `Goals Home`, 
+              p = case_when(typ_wyniku == "Zwycięstwo gości" ~ 3, typ_wyniku == "Remis" ~ 1, TRUE ~ 0))
+  )} %>%
+  mutate(month = floor_date(date, "month")) %>%
+  group_by(team, month) %>%
+  summarise(m_p = sum(p), m_diff = sum(g - og), .groups = 'drop') %>%
+  arrange(month) %>%
+  group_by(team) %>%
+  mutate(c_p = cumsum(m_p), c_diff = cumsum(m_diff)) %>%
+  ungroup() %>%
+  group_by(month) %>%
+  mutate(miejsce = rank(-c_p - (c_diff / 1000), ties.method = "first")) %>%
+  ungroup() %>%
+  filter(team %in% names(barwy))
+
+miesiace <- sort(unique(df$month))
+df_anim <- map_df(miesiace, ~ df %>% 
+    filter(month <= .x) %>% 
+    mutate(frame = format(.x, "%b %Y")))
+
+df_anim$frame <- factor(df_anim$frame, levels = format(miesiace, "%b %Y"))
+
+ #Wykres
+plot_ly(df_anim, x = ~month, y = ~miejsce, color = ~team, colors = barwy,
+        frame = ~frame, ids = ~team, type = 'scatter', mode = 'lines+markers',
+        line = list(width = 3, shape = "spline"), 
+        
+        text = ~paste0(team, "<br>Miejsce: ", miejsce, "<br>Punkty: ", c_p),
+        hoverinfo = "text") %>%
+  layout(title = list(text = "<b>TOP6 w tabeli</b>", font = list(size = 22)),
+    xaxis = list(title = "", type = "date", tickformat = "%b %Y",
+                 range = c("2022-08-04", "2023-05-29")), 
+    yaxis = list(title = "Pozycja", autorange = "reversed", tickvals = 1:12),
+    margin = list(t = 80, b = 50),
+    hovermode = "closest") %>%
+  animation_opts(frame = 800, transition = 400, redraw = FALSE) %>%
+  animation_slider(currentvalue = list(prefix = "Miesiąc: "))
+```
+
+Wizualizacja potwierdza regułę, że w Premier League karty często rozdawane są bardzo wcześnie. Zazwyczaj już od samego początku sezonu drużyny z grupy „Top 6” zajmują najwyższe miejsca, narzucając tempo, którego mniejsze kluby nie są w stanie utrzymać. Widać to wyraźnie po liniach Arsenalu i Manchesteru City, które niemal od pierwszej kolejki „odjechały” reszcie stawki, tworząc odizolowany wyścig o mistrzostwo. Choć historyczny prestiż i marka giganta niemal gwarantują miejsce w czołówce, Chelsea stała się podręcznikowym przykładem drużyny „odstającej”. Mimo obiecującego początku rozgrywek, w okolicach listopada ekipa ze Stamford Bridge zaczęła drastycznie tracić dystans do liderów.
+
+::: {.callout-note appearance="simple" icon="true"}
+## Wniosek:
+
+TOP 6 już po starcie zajmuje najwyższe miejsca w tabeli, lecz nie każda z drużyn umie utrzymać formę przez cały sezon
+:::
+
+![](tabelaa)
+
+# **Podsumowanie i wnioski końcowe**
+
+**Wracając do przytoczonych we wstępie słów Kazimierza Górskiego – "piłka jest okrągła, a bramki są dwie" – przeprowadzona analiza pozwala nam spojrzeć na to zdanie z zupełnie nowej perspektywy.** Choć sentyment do nieprzewidywalności futbolu pozostaje silny, dane z sezonu Premier League 2022/23 dowodzą, że współczesna piłka nożna przestała być grą losową, a stała się grą wymiernych zależności.
+
+::: {.callout-note appearance="minimal"}
+## Kluczowe Wnioski z Analizy
+
+1.  **Atut własnego boiska** jest bardzo wyraźny i stanowi realny handicap w walce o zwycięstwo.
+
+2.  **Mecze derbowe** statystycznie nie odbiegają poziomem agresji od standardowych spotkań ligowych.
+
+3.  **Wysokie posiadanie piłki i dominacja na boisku** odróżnia "TOP 6" od reszty stawki.
+
+4.  **Krystalizacja tabeli** następuje bardzo szybko – faworyci TOP 6 obejmują najwyższe miejsca zaraz po starcie rozgrywek.\
+:::
+
+# Bibliografia
+
+::::::: grid
+::: {.g-col-6 .g-col-md-3 .text-center}
+![](logoPL.jpg) <br> **Premier League**
+:::
+
+::: {.g-col-6 .g-col-md-3 .text-center}
+![](flashscore.png){width="2396"} <br> **Flashscore**
+:::
+
+::: {.g-col-6 .g-col-md-3 .text-center}
+![](pzpn.jpg) <br> **Łączy nas piłka**
+:::
+
+::: {.g-col-6 .g-col-md-3 .text-center}
+![](wiedza.png) <br> **Wiedza własna**
+:::
+
+### 
+:::::::
